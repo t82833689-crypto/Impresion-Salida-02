@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ticket de Salida - Parking Renzo C9</title>
+    <style>
+        /* --- ESTILOS CSS --- */
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+        body {
+            background-color: #e0e0e0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            font-family: 'Share Tech Mono', monospace;
+        }
+
+        #ticket-container {
+            background-color: #ffffff;
+            width: 380px;
+            padding: 20px;
+            text-align: center;
+            color: #000;
+        }
+
+        #ticket-container * {
+            text-transform: uppercase;
+            font-weight: bold;
+            line-height: 1.3;
+            letter-spacing: 1px;
+        }
+        
+        h1 {
+            font-size: 28px;
+            margin-bottom: 5px;
+            border-bottom: 2px dashed #000;
+            padding-bottom: 10px;
+        }
+
+        h2 {
+            font-size: 22px;
+            margin-top: 0;
+            margin-bottom: 20px;
+        }
+
+        .data-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 18px;
+            margin: 10px 0;
+            text-align: left;
+        }
+
+        .data-label {
+            font-weight: bold;
+        }
+
+        .data-value {
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        /* Tamaño de letra aumentado para Total Horas y Total Pagar */
+        #total-horas-row .data-value,
+        #total-pagar-row .data-value {
+            font-size: 22px;
+        }
+
+        #total-pagar-row {
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 2px solid #000;
+        }
+
+        #footer {
+            margin-top: 25px;
+            font-size: 16px;
+            font-weight: normal;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ticket-container">
+        <h1>Parking Renzo C9</h1>
+        <h2>Ticket de Salida</h2>
+        
+        <div class="data-row">
+            <span class="data-label">Fecha y Hora Ingreso:</span>
+            <span class="data-value" id="fecha-ingreso">--/--/---- --:--</span>
+        </div>
+
+        <div class="data-row">
+            <span class="data-label">Fecha y Hora Salida:</span>
+            <span class="data-value" id="fecha-salida">--/--/---- --:--</span>
+        </div>
+
+        <div class="data-row">
+            <span class="data-label">Placa Vehículo:</span>
+            <span class="data-value" id="placa">-------</span>
+        </div>
+        
+        <div class="data-row" id="total-horas-row">
+            <span class="data-label">Total Horas:</span>
+            <span class="data-value" id="total-horas">--</span>
+        </div>
+
+        <div class="data-row" id="total-pagar-row">
+            <span class="data-label">Total a Pagar:</span>
+            <span class="data-value" id="total-pagar">$--.--</span>
+        </div>
+
+        <div id="footer">
+            <p>¡Gracias por su visita!</p>
+            <p>Vuelva pronto</p>
+        </div>
+    </div>
+
+    <script>
+        // --- LÓGICA JAVASCRIPT ---
+        document.addEventListener('DOMContentLoaded', function() {
+            
+            // 1. Obtener los datos de la URL (parámetros de AppSheet)
+            const parametrosURL = new URLSearchParams(window.location.search);
+
+            const placa = parametrosURL.get('placa');
+            const fechaIngresoStr = parametrosURL.get('fecha_ingreso');
+            const fechaSalidaStr = parametrosURL.get('fecha_salida');
+            const totalHorasTexto = parametrosURL.get('total_horas'); // Nuevo: Override de horas
+            const tarifaHoraTexto = parametrosURL.get('tarifa_hora'); // Nuevo: Tarifa dinámica
+
+            // 2. Colocar los datos estáticos en el ticket
+            if (placa) {
+                document.getElementById('placa').textContent = placa;
+            }
+            if (fechaIngresoStr) {
+                document.getElementById('fecha-ingreso').textContent = fechaIngresoStr;
+            }
+            if (fechaSalidaStr) {
+                document.getElementById('fecha-salida').textContent = fechaSalidaStr;
+            }
+            
+            // 3. --- CÁLCULOS AUTOMÁTICOS ---
+            let horasParaCalcular = null;
+
+            // PRIORIDAD 1: Usar el total de horas enviado desde AppSheet
+            if (totalHorasTexto && !isNaN(parseFloat(totalHorasTexto))) {
+                horasParaCalcular = parseFloat(totalHorasTexto);
+            } 
+            // PRIORIDAD 2: Si no se envía, calcularlo con las fechas
+            else if (fechaIngresoStr && fechaSalidaStr) {
+                function parseFecha(fechaString) {
+                    const parts = fechaString.split(' ');
+                    const dateParts = parts[0].split('/');
+                    const timeParts = parts[1].split(':');
+                    return new Date(
+                        parseInt(dateParts[2], 10),
+                        parseInt(dateParts[1], 10) - 1,
+                        parseInt(dateParts[0], 10),
+                        parseInt(timeParts[0], 10),
+                        parseInt(timeParts[1], 10)
+                    );
+                }
+
+                const fechaIngreso = parseFecha(fechaIngresoStr);
+                const fechaSalida = parseFecha(fechaSalidaStr);
+
+                if (!isNaN(fechaIngreso.getTime()) && !isNaN(fechaSalida.getTime())) {
+                    const diffMs = fechaSalida - fechaIngreso;
+                    horasParaCalcular = diffMs / (1000 * 60 * 60);
+                }
+            }
+
+            // Si tenemos un valor de horas, procedemos a calcular el pago
+            if (horasParaCalcular !== null) {
+                
+                // Obtener la tarifa por hora desde la URL, con un valor por defecto de 5
+                const costoPorHora = tarifaHoraTexto ? parseFloat(tarifaHoraTexto) : 5;
+
+                // Mostrar el total de horas con 2 decimales
+                document.getElementById('total-horas').textContent = horasParaCalcular.toFixed(2) + ' HRS';
+
+                // Calcular el total a pagar
+                const numeroDeBloques = Math.ceil(horasParaCalcular * 4);
+                const costoPorBloque = costoPorHora / 4;
+                const pagoTotal = numeroDeBloques * costoPorBloque;
+                
+                // Mostrar el resultado formateado como dinero
+                document.getElementById('total-pagar').textContent = '$' + pagoTotal.toFixed(2);
+
+            } else {
+                // Mensaje si faltan datos para el cálculo
+                document.getElementById('total-horas').textContent = 'SIN DATOS';
+                document.getElementById('total-pagar').textContent = '$0.00';
+            }
+        });
+    </script>
+
+</body>
+</html>
